@@ -1,0 +1,11 @@
+numpy>=1.24
+pandas>=2.0
+zarr>=2.16
+torch>=2.1
+scipy>=1.10
+scikit-image>=0.21
+tqdm>=4.66
+geff>=0.3
+networkx>=3.0
+pyarrow>=14.0
+jupyterlab>=4.0

@@ -2,6 +2,11 @@
 
 > **Portfolio status:** full-stack visualization and workflow prototype. Start with [`EVIDENCE.md`](EVIDENCE.md) for a claim-by-claim map to the executed notebook and source code. Detection accuracy is not claimed.
 
+The repository combines both sides of the same project:
+
+- **Research pipeline:** 3D detection and HOCT feature handoff under [`research/detection_v2/`](research/detection_v2/).
+- **Application layer:** FastAPI backend and interactive web interface for viewing, analyzing, and exporting results.
+
 A web application for detecting and tracking individual cells in 3D + time
 microscopy videos. Upload a volume and get:
 
