@@ -1,183 +1,164 @@
-# Cell Tracking Web App
+# BioCell 3D Cell Detection & Tracking
 
-> **Portfolio status:** full-stack visualization and workflow prototype. Start with [`EVIDENCE.md`](EVIDENCE.md) for a claim-by-claim map to the executed notebook and source code. Detection accuracy is not claimed.
+> **Status:** research handoff and full-stack visualization prototype. Detection accuracy is not claimed. See [EVIDENCE.md](EVIDENCE.md) for a claim-by-claim map to inspectable code and executed artifacts.
 
-The repository combines both sides of the same project:
+## Overview
 
-- **Research pipeline:** 3D detection and HOCT feature handoff under [`research/detection_v2/`](research/detection_v2/).
-- **Application layer:** FastAPI backend and interactive web interface for viewing, analyzing, and exporting results.
+BioCell combines two related but distinct pieces of work:
 
-A web application for detecting and tracking individual cells in 3D + time
-microscopy videos. Upload a volume and get:
+1. A 3D cell-detection research pipeline and HOCT feature handoff under [`research/detection_v2/`](research/detection_v2/).
+2. A FastAPI application for uploading 3D + time microscopy volumes, inspecting detections and lineages, reviewing statistics, and exporting results.
 
-- an interactive slice viewer (single Z-slice or max-intensity projection,
-  scrubbable by timepoint) with detection overlays,
-- a lineage tree showing how tracked cells branch over time,
-- a stats dashboard (cell counts over time, division events, average
-  migration speed),
-- CSV export in a submission-schema format, and an annotated MP4 export,
-- a grounded Q&A chat and an auto-generated plain-language report, both
-  backed by an LLM that reads the actual stored results rather than
-  guessing (see "LLM features" below).
+The web application currently uses a deliberately simple threshold/local-maxima detector with nearest-neighbor linking. It keeps the product workflow testable while preserving stable `load_volume()` and `run_pipeline()` interfaces for a future detector. It must not be interpreted as the research notebook pipeline or as a validated biological model.
 
-Backend: Python + FastAPI. Frontend: plain HTML/CSS/vanilla JS (D3.js and
-Chart.js via CDN, no build step). No database -- job results are stored as
-files on disk under `backend/jobs/`.
+## Key features
 
-> **Note on the detection/tracking pipeline:** `backend/pipeline.py`
-> currently contains a simple stub (threshold + local-maxima detection,
-> nearest-neighbor linking) so the rest of the app can be built and tested
-> end to end. It's meant to be swapped for a real pipeline later --
-> `load_volume()` and `run_pipeline()` keep the same signatures either way,
-> so nothing else in the app needs to change when that happens.
+- Slice and maximum-intensity-projection viewer with detection overlays
+- Timepoint navigation for 4D microscopy volumes
+- Lineage tree and track statistics
+- CSV and annotated MP4 exports
+- File-backed job lifecycle through FastAPI
+- Optional read-only LLM narration of stored results
+- Executed research notebook and evidence ledger for traceable claims
 
-## LLM features
+## Architecture
 
-The chat and "Generate report" button (`backend/llm.py`) are a narration
-layer on top of the pipeline's output -- they never compute or alter any
-tracking result. The chat runs a tool-use loop where the model calls
-read-only functions (`get_cell_count_at`, `get_division_events`,
-`get_track_stats`, `get_fastest_tracks`, `get_overall_stats`) that read
-straight from a job's stored `result.json`; the report prompt embeds the
-overall stats and division-event list directly. Either way, every number
-the model can mention came from that file, not from memory.
-
-These features need an API key, set as an environment variable (never
-hardcoded):
-
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...      # default provider
-# or, to use OpenAI instead:
-export LLM_PROVIDER=openai
-export OPENAI_API_KEY=sk-...
+```mermaid
+flowchart LR
+    A[TIFF or zipped Zarr upload] --> B[FastAPI job API]
+    B --> C[Volume loader]
+    C --> D[Replaceable detection and tracking pipeline]
+    D --> E[result.json and export artifacts]
+    E --> F[Slice viewer]
+    E --> G[Lineage and statistics]
+    E --> H[CSV and MP4 exports]
+    E --> I[Optional read-only LLM narration]
 ```
 
-With Docker, pass it through with `-e`:
+The frontend is served by FastAPI, so the prototype has no separate frontend build step. Runtime job files are stored under `backend/jobs/`; there is no database or external queue.
 
-```bash
-docker run --rm -p 8000:8000 -e ANTHROPIC_API_KEY=sk-ant-... cell-tracking-app
-```
+## Technology stack
 
-If the relevant key isn't set, the chat/report endpoints return a clear
-503 error explaining what's missing, rather than crashing -- the rest of
-the app (upload, viewer, lineage, stats, exports) works fine without it.
+| Area | Technologies |
+|---|---|
+| Backend | Python, FastAPI, Uvicorn |
+| Scientific imaging | NumPy, SciPy, scikit-image, tifffile, Zarr |
+| Frontend | HTML, CSS, vanilla JavaScript, D3.js, Chart.js |
+| Media and packaging | OpenCV, Pillow, Docker |
+| Optional narration | Anthropic or OpenAI SDKs |
 
-> Only the Anthropic path has been exercised against a live API while
-> building this. The OpenAI path is implemented against its standard
-> tool-calling API shape but hasn't been run against a real key -- treat
-> `LLM_PROVIDER=openai` as unverified until you've tried it once yourself.
+## Verified project evidence
 
-## What file formats it accepts
+The repository records the following inspectable outputs:
 
-- `.tif` / `.tiff` -- a single file, shape `(T, Z, Y, X)`, 16-bit.
-- `.zip` containing a `.zarr` directory -- since a directory-based format
-  can't be uploaded as a single file over HTTP, zip it first. The `.zarr`
-  folder can sit at the root of the zip or one level down.
+- An executed notebook with 70 executed code cells and 144 outputs across four dataset runs
+- Structured output containing 229,629 node rows and 204,232 edge rows
+- A comparative audit reporting an estimated retained-memory reduction from about 4.30 GiB to 0.78 GiB
+- Four example volumes processed in approximately 22.6 minutes in the recorded research audit
 
-Uploads are capped at 2 GiB and validated by extension before any
-processing starts; anything else is rejected immediately with a clear
-error message rather than failing partway through.
+These figures describe recorded execution artifacts, not model accuracy, production performance, or a benchmark against competing systems. See [EVIDENCE.md](EVIDENCE.md) for the exact source and boundary of each claim.
 
-## Chat & report (LLM features)
+## Project structure
 
-Two optional features sit on top of the deterministic pipeline results:
-a grounded Q&A chat about a job, and an auto-generated plain-language
-summary report. Both are narration only -- they read a job's already-
-computed `result.json` (via read-only tool calls, for chat; via numbers
-placed directly in the prompt, for the report) and never compute or alter
-any tracking result themselves. See `backend/llm.py` for details.
-
-They need an LLM API key, set via environment variable:
-
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...   # default provider
-# or, to use OpenAI instead:
-export LLM_PROVIDER=openai
-export OPENAI_API_KEY=sk-...
-```
-
-For Docker, pass it through with `-e`:
-
-```bash
-docker run --rm -p 8000:8000 -e ANTHROPIC_API_KEY=sk-ant-... cell-tracking-app
-```
-
-Without a key set, the rest of the app works normally -- the chat and
-report endpoints just return a clear "not configured" error instead of
-crashing.
-
-## Running locally
-
-### Option A: Docker (recommended -- no local Python setup needed)
-
-```bash
-docker build -t cell-tracking-app .
-docker run --rm -p 8000:8000 cell-tracking-app
-```
-
-Then open **http://localhost:8000**.
-
-To keep job data (uploads/results) across container restarts, mount a
-volume over the jobs directory:
-
-```bash
-docker run --rm -p 8000:8000 -v cell-tracking-jobs:/app/backend/jobs cell-tracking-app
-```
-
-### Option B: Plain Python (for development)
-
-```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload
-```
-
-Then open **http://localhost:8000** -- `main.py` serves the frontend
-directly (mounted as static files), so there's nothing separate to start
-on the frontend side.
-
-## Project layout
-
-```
+```text
 .
-├── Dockerfile
-├── README.md
 ├── backend/
-│   ├── main.py            FastAPI app: job lifecycle, slice/export endpoints
-│   ├── pipeline.py         Volume loading + detection/tracking (currently a stub)
-│   ├── video_export.py     Annotated-MP4 rendering for the video export
-│   ├── llm.py               Grounded chat + report generation (read-only tools)
-│   ├── requirements.txt
-│   └── jobs/                Per-job data (created at runtime, not checked in)
-└── frontend/
-    ├── index.html
-    ├── style.css
-    ├── app.js               Upload flow, job polling
-    ├── viewer.js             Slice viewer (Canvas)
-    ├── stats.js              Stats dashboard (Chart.js)
-    ├── lineage.js             Lineage tree (D3.js)
-    ├── export.js              CSV / video export UI + report generation
-    └── chat.js                Grounded Q&A chat UI
+│   ├── main.py            # API, job lifecycle, slices, results, and exports
+│   ├── pipeline.py        # Current baseline detector and tracker
+│   ├── llm.py             # Optional read-only chat and report layer
+│   ├── video_export.py    # Annotated MP4 rendering
+│   └── test_e2e.py        # Synthetic end-to-end check
+├── frontend/
+│   ├── app.js             # Upload and job workflow
+│   ├── viewer.js          # Slice and MIP viewer
+│   ├── lineage.js         # D3 lineage tree
+│   └── stats.js           # Chart.js statistics
+├── research/detection_v2/ # Research pipeline and handoff artifacts
+├── EVIDENCE.md
+└── Dockerfile
 ```
 
-## Deploying a demo
+## Accepted inputs
 
-This needs a real running Python process (background jobs, file storage,
-CPU-bound image processing) -- it won't run on static-only hosting
-(GitHub Pages, Netlify, Vercel's static tier, etc.). For a low-effort,
-low/no-cost portfolio demo, two options that work well with the Docker
-image above:
+- `.tif` or `.tiff`: one 16-bit volume shaped `(T, Z, Y, X)`
+- `.zip`: an archive containing a `.zarr` directory at the archive root or one level below it
 
-- **[Fly.io](https://fly.io)** -- `fly launch` picks up the Dockerfile
-  automatically; free/low-cost tier is enough for occasional demo traffic.
-  Attach a small persistent volume if you want job data to survive
-  restarts (see the `-v` flag above, translated to `fly volumes`).
-- **[Render](https://render.com)** -- "New Web Service" from this repo,
-  it detects the Dockerfile and builds/deploys automatically. The free
-  tier works for a demo, with the caveat that free services spin down
-  after inactivity, so the first request after idling will be slow
-  (cold start + the container coming back up).
+Uploads are limited to 2 GiB and validated by extension before processing.
 
-A small VPS (e.g. a $4-6/mo DigitalOcean/Hetzner box) is the other
-straightforward option if you'd rather not depend on a platform's free
-tier -- `docker run` there is identical to running it locally.
+## Setup
+
+### Docker
+
+```bash
+docker build -t biocell-web-app .
+docker run --rm -p 8000:8000 biocell-web-app
+```
+
+Open [http://localhost:8000](http://localhost:8000). To retain job data between container runs:
+
+```bash
+docker run --rm -p 8000:8000 -v biocell-jobs:/app/backend/jobs biocell-web-app
+```
+
+### Local Python environment
+
+```bash
+python -m venv .venv
+# macOS/Linux
+source .venv/bin/activate
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+
+python -m pip install -r backend/requirements.txt
+uvicorn backend.main:app --reload
+```
+
+Then open [http://localhost:8000](http://localhost:8000).
+
+## Optional LLM configuration
+
+The application works without an LLM key. Chat and report endpoints return a configuration error when no supported key is present.
+
+Copy `.env.example` to `.env`, select a provider, and set the corresponding key:
+
+```dotenv
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=
+OPENAI_API_KEY=
+```
+
+The Anthropic path was exercised during development. The OpenAI path is implemented but remains unverified against a live key. The narration layer reads stored `result.json` values through read-only tools; it does not compute or modify tracking results.
+
+## Usage
+
+1. Start the application and open the browser interface.
+2. Upload a supported TIFF or zipped Zarr volume.
+3. Wait for the job to complete.
+4. Inspect slices, detections, lineages, and statistics.
+5. Export CSV or annotated MP4 output as needed.
+6. Optionally use the grounded chat or report features after configuring a provider key.
+
+## Testing
+
+Install the backend dependencies, then run:
+
+```bash
+python -m unittest backend/test_e2e.py
+```
+
+The test creates a synthetic 4D TIFF and checks health, job lifecycle, result schemas, statistics, and expected 404 handling. It requires the scientific-imaging dependencies in `backend/requirements.txt`.
+
+## Technical decisions
+
+- **Replaceable pipeline boundary:** the application depends on stable loader and pipeline interfaces, keeping research-model replacement isolated from the UI and API.
+- **File-backed prototype storage:** job artifacts remain inspectable and avoid database setup, with an explicit tradeoff in concurrency and durability.
+- **Read-only LLM layer:** generated explanations are grounded in stored results and cannot change detections or tracks.
+- **Evidence ledger:** research claims point to executed notebooks, source files, or audit artifacts instead of relying on unsupported summary statements.
+
+## Limitations
+
+- The current web pipeline is a baseline stub, not a validated detector or tracker.
+- The prototype has no authentication, database, distributed job queue, or production concurrency controls.
+- Detection recall, Edge Jaccard, Division Jaccard, and competition scores are not claimed.
+- The OpenAI narration path and deployment configuration require environment-specific verification.
+- Large volumes can be CPU-, memory-, and storage-intensive.
